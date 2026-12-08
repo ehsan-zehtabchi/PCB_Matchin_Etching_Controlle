@@ -52,7 +52,8 @@ A 20-second gradual start from 0% may stall a real motor at low duty or cause ex
 External pull-downs on pump PWM and enable signals are required for reset-time protection. Keep supply and ground layout suitable for motor starting current; avoid exposing the ESP32 to load voltage. Do not use the pump driver to switch mains power. The old local AP/HTTP interface retains its existing access model. Keep it on a trusted network; the cloud app is public static HTML but authenticates to EMQX. Neither dashboard STOP nor MQTT provides an independent emergency stop; network loss can leave the controller running locally.
 
 ## Validation performed
-[https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/](https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/)
+[[https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/](https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/)](https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/?utm_source=chatgpt.com)
+
 - Native C++ unit tests of the exact pump state machine: startup OFF, commissioning lock, lower/upper range, hysteresis, continuous dwell, monotonic ramp, exact final raw duty, downward changes, immediate cap, fault/zero/stop, manual disarm, timer rollover and long scheduling gaps.
 - Node.js syntax checks of both dashboard scripts; additional native C++ smoothstep tests (quarter/mid/end, monotonicity, ramp-down, profile changes, cap, fault).
 - Full ESP32 Arduino compilation and physical testing remain outstanding. No live EMQX, pressure, current, RPM or flow test was conducted.
