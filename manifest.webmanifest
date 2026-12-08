@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "name": "Etching Control Pro",
+  "short_name": "Etching Pro",
+  "description": "ESP32 etching controller, PWM V4",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#172c40",
+  "theme_color": "#172c40",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
