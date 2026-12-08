@@ -1,0 +1,339 @@
+
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Etching Control Pro</title>
+<meta name="theme-color" content="#172c40">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Etching Pro">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1b1f24;--mu:#6b7280;--ac:#2563eb;--ok:#16a34a;--wa:#d97706;--er:#dc2626;--bd:#e5e7eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#1a2029;--tx:#e8ecf1;--mu:#93a0b0;--bd:#2a3340}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Roboto,sans-serif;background:var(--bg);color:var(--tx);padding:12px;max-width:560px;margin-inline:auto}
+h1{font-size:18px;margin:4px 0 12px;display:flex;justify-content:space-between;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--er);display:inline-block}
+.dot.on{background:var(--ok)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.banner{padding:12px 14px;border-radius:12px;font-weight:600;margin-bottom:12px;color:#fff;background:var(--mu)}
+.banner.ok{background:var(--ok)}.banner.wa{background:var(--wa)}.banner.er{background:var(--er)}
+.big{font-size:56px;font-weight:700;line-height:1}
+.big small{font-size:22px;color:var(--mu);font-weight:500}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mu{color:var(--mu);font-size:13px}
+.bar{height:10px;background:var(--bd);border-radius:6px;overflow:hidden;margin:6px 0 10px}
+.bar>i{display:block;height:100%;width:0;background:var(--ac);transition:width .4s}
+.bar.f>i{background:#0891b2}
+.bar.h>i{background:var(--wa)}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--ac);color:#fff;font-weight:600}
+button.s{background:var(--bd);color:var(--tx)}
+button.off{background:var(--er)}
+input{font:inherit;width:100%;padding:9px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+label{font-size:12px;color:var(--mu)}
+canvas{width:100%;height:150px;display:block}
+.msg{font-size:13px;margin-top:8px;min-height:18px}
+</style></head><body>
+<h1>Etching Control Pro <span class="mu"><span id="dot" class="dot"></span> <span id="conn">offline</span></span></h1>
+<div class="card" id="appTools">
+  <div class="row"><strong>Etching Control Pro · PWM V4 · Audio fix 2</strong></div>
+  <button id="installApp" hidden style="margin-top:8px">Install app</button>
+  <p class="mu" id="installHelp">To install: open your browser menu and choose Install app or Add to Home Screen. On iPhone, use Safari → Share → Add to Home Screen.</p>
+  <a href="http://192.168.4.1/" target="_blank" rel="noopener noreferrer" style="color:var(--ac)">Open local ESP32 dashboard</a>
+  <div class="mu">Local link requires connection to the ESP32 Wi-Fi. Cloud control requires internet and live MQTT status. Never rely on this app as an emergency stop.</div>
+</div>
+
+<div class="card"><label>MQTT username</label><input id="user" value="etching_web"><label>MQTT password</label><input id="pass" type="password" autocomplete="current-password"><button id="connect" style="margin-top:8px">Connect to cloud</button></div><div id="banner" class="banner">Connecting...</div><div id="msg" class="msg" role="status"></div>
+
+<div class="card">
+  <div class="mu">Temperature</div>
+  <div class="big"><span id="t">--</span><small> &deg;C</small></div>
+  <div class="mu">Setpoint <b id="spv">--</b> &deg;C &middot; Max <b id="mx">--</b> &deg;C &middot; Reset <b id="rs">--</b> &deg;C</div>
+  <canvas id="ch" width="520" height="150"></canvas>
+</div>
+
+<div class="card">
+  <div class="mu">Heater output <b id="pidv">0</b>% (PWM <span id="pwm">0</span>)</div>
+  <div class="bar h"><i id="hb"></i></div>
+  <div class="mu">Fan <b id="fanv">0</b>% (PWM <span id="fpwm">0</span>)</div>
+  <div class="bar f"><i id="fb"></i></div>
+  <button id="hbtn" class="s" style="width:100%">Heater</button>
+</div>
+
+<div class="card">
+  <div class="mu" style="margin-bottom:6px">Setpoint (&deg;C)</div>
+  <div class="row">
+    <button class="s" onclick="step(-0.5)">-0.5</button>
+    <input id="sp" type="number" step="0.1" inputmode="decimal" style="flex:1;width:auto">
+    <button class="s" onclick="step(0.5)">+0.5</button>
+    <button onclick="applySP()">Apply temperatures</button>
+  </div>
+  <label>Maximum safe temperature (°C)</label><input id="maxT" type="number" step="0.1" min="7" max="29">
+  <div class="mu">Recovery: <span id="previewReset">--</span> °C. Fixed hardware ceiling: <span id="hard">29</span> °C.</div>
+</div>
+<div class="card">
+  <div class="mu">Fan controller</div>
+  <select id="fm" style="width:100%;padding:10px"><option value="0">AUTO</option><option value="1">MANUAL</option><option value="2">OFF</option></select>
+  <label>Maximum normal fan speed: <b id="flv">100</b>%</label><input id="fl" type="range" min="0" max="100" step="1" value="100">
+  <label>Manual fan speed: <b id="fsv">0</b>%</label><input id="fs" type="range" min="0" max="100" step="1" value="0">
+  <div class="row"><div style="flex:1"><label>Acceleration (s)</label><input id="ru" type="number" min="0.1" max="60" step="0.1"></div><div style="flex:1"><label>Deceleration (s)</label><input id="rd" type="number" min="0.1" max="60" step="0.1"></div></div>
+  <button style="width:100%;margin-top:10px" onclick="applyFan()">Apply fan settings</button>
+  <div class="mu">Emergency cooling overrides all modes and limits (100%). AUTO retains original emergency-only cooling.</div>
+  <div class="mu" id="fanConfig"></div>
+</div>
+<div class="card" id="pumpCard">
+  <div class="row" style="justify-content:space-between"><strong>Precision PWM pump controller — V4</strong><span id="pumpModeLive" class="mu">--</span></div>
+  <div class="mu" style="margin-top:8px">Applied PWM duty (not measured motor speed)</div>
+  <div style="font-size:38px;font-weight:700"><span id="po">--</span><small style="font-size:18px">%</small></div>
+  <div class="mu">Raw PWM <b id="pp">--</b> / <span id="pwmMax">4095</span> &middot; <span id="pumpFreq">--</span> Hz</div>
+  <div class="bar"><i id="pb" style="background:#0891b2"></i></div>
+  <div id="pumpState" class="banner" style="margin:8px 0">Waiting for controller</div>
+  <div class="mu" id="pumpTemp">Measured temperature: --</div>
+  <div class="mu" id="pumpApplied">Live configuration: --</div>
+  <canvas id="pumpChart" width="520" height="150" aria-label="Pump PWM duty history"></canvas>
+  <div class="mu">Blue: applied duty &middot; Dashed: active target &middot; Last 180 samples</div>
+  <div class="row" style="margin:12px 0">
+    <button id="pumpAuto" onclick="pumpMode(1)">Arm AUTO</button>
+    <button id="pumpManual" onclick="pumpMode(2)" class="s">Manual START</button>
+    <button id="pumpStop" onclick="pumpMode(0)" class="off">STOP</button>
+  </div>
+  <div class="mu">AUTO may restart after a safe temperature returns. Manual START is permitted only inside the safe restart band and is disarmed by a trip. Both modes enforce all safety limits. STOP cuts PWM immediately.</div>
+  <hr style="border:0;border-top:1px solid var(--bd);margin:14px 0">
+  <label>Requested PWM duty: <b id="ptLabel">--</b>%</label>
+  <input id="ptSlider" type="range" min="0" max="4095" step="1" value="4095">
+  <div class="row"><div style="flex:1"><label>Requested duty (%)</label><input id="ptPct" type="number" min="0" max="100" step="0.01" inputmode="decimal"></div><div style="flex:1"><label>Exact raw PWM (0–4095)</label><input id="pt" type="number" min="0" max="4095" step="1" inputmode="numeric"></div></div>
+  <label>Maximum PWM ceiling: <b id="pcLabel">--</b>%</label>
+  <input id="pcSlider" type="range" min="0" max="4095" step="1" value="4095">
+  <label>Exact maximum raw PWM</label><input id="pc" type="number" min="0" max="4095" step="1" inputmode="numeric">
+  <div class="mu" id="pumpPreview">Effective requested target: --</div>
+  <div class="row" style="margin-top:8px"><div style="flex:1"><label>Minimum temperature (°C)</label><input id="pl" type="number" min="5" max="28.3" step="0.01"></div><div style="flex:1"><label>Maximum temperature (°C)</label><input id="ph" type="number" min="5.61" max="28.99" step="0.01"></div></div>
+  <div class="mu" id="pumpBand">Restart band: --</div>
+  <div class="row"><div style="flex:1"><label>Acceleration to target (s)</label><input id="pr" type="number" min="1" max="60" step="0.1"></div><div style="flex:1"><label>Normal deceleration (s)</label><input id="pd" type="number" min="0.1" max="60" step="0.1"></div></div>
+  <label>Ramp profile</label><select id="psh" style="width:100%;padding:10px"><option value="1">Smooth S-curve</option><option value="0">Linear</option></select>
+  <div class="mu">The selected profile applies to normal acceleration and deceleration. PWM is not measured pressure or flow. No pressure sensor required.</div>
+  <label>Continuous safe-temperature dwell (s)</label><input id="pw" type="number" min="0.5" max="30" step="0.1">
+  <div class="row" style="margin-top:10px"><button id="pumpApply" onclick="applyPump()">Apply pump settings</button><button id="pumpReload" class="s" onclick="reloadPump()">Reload live settings</button></div>
+  <div class="mu" id="pumpEditNote" style="margin-top:6px"></div>
+  <div class="mu">Temperature and fault stops are immediate, not ramped. A lowered PWM ceiling also takes effect immediately. Settings reset after reboot; pump starts OFF.</div>
+  <div class="mu" style="margin-top:8px">Use only with a validated pump and rated driver. A pressure switch, liquid-level/pressure protections and physical emergency stop must be independent of this web app.</div>
+</div>
+<div class="card">
+  <div class="mu" style="margin-bottom:6px">PID gains</div>
+  <div class="g3">
+    <div><label>Kp</label><input id="kp" type="number" step="0.1" inputmode="decimal"></div>
+    <div><label>Ki</label><input id="ki" type="number" step="0.01" inputmode="decimal"></div>
+    <div><label>Kd</label><input id="kd" type="number" step="0.1" inputmode="decimal"></div>
+  </div>
+  <button style="width:100%;margin-top:10px" onclick="applyPID()">Apply PID</button>
+
+</div>
+
+<div class="card" id="phoneAudio">
+  <strong>Phone &amp; app alarm sounds</strong>
+  <p class="mu">Plays on this device only. Does not mute the machine buzzer or change safety settings.</p>
+  <div class="row"><button id="audioOn" type="button" data-local>Enable / resume sounds</button><button id="audioMute" type="button" class="s" data-local>Mute</button><button id="audioTest" type="button" class="s" data-local>Test sound</button></div>
+  <label for="audioVolume">App volume: <b id="audioVolLabel">80%</b></label><input id="audioVolume" type="range" min="0" max="100" value="80" step="5">
+  <div class="row" style="gap:12px;align-items:center"><label><input style="width:auto" type="checkbox" id="audioEvents" checked> Heater / fan / pump events</label><label><input style="width:auto" type="checkbox" id="audioLoss" checked> Connection lost</label></div>
+  <audio id="phonePlayer" preload="auto" playsinline></audio>
+  <p id="audioState" class="mu" role="status">Muted. Tap Enable to allow sound.</p><p id="audioLast" class="mu" aria-live="polite">No event yet.</p>
+  <p class="mu">Tap Enable after opening the app. Sound test works without MQTT. Keep the app open and connected. Phone lock, background suspension, silent mode and volume settings can prevent playback. No background push service is included.</p>
+</div>
+<div class="card"><div class="mu">Machine buzzer sound settings</div>
+<label>Emergency alarm</label><select id="as"><option value="0">Sweeping siren</option><option value="1">Continuous high tone</option><option value="2">Repeating beeps</option><option value="3">Alternating tones</option><option value="4">Fast siren</option><option value="5">Slow siren</option><option value="6">Triple warning</option><option value="7">Double warning</option><option value="8">Pulsating alarm</option><option value="9">Ascending staircase</option><option value="10">Descending staircase</option><option value="11">SOS alarm</option></select>
+<label>Heater OFF</label><select id="hs"><option value="0">Original event sound</option><option value="1">Two short beeps</option><option value="2">Two long beeps</option><option value="3">Three short beeps</option><option value="4">Silent</option><option value="5">Single short beep</option><option value="6">Single long beep</option><option value="7">Four short beeps</option><option value="8">Five rapid beeps</option><option value="9">Ascending chime</option><option value="10">Descending chime</option><option value="11">High-low chime</option><option value="12">Low-high chime</option><option value="13">Short-long beep</option><option value="14">Long-short beep</option><option value="15">Triple rising chime</option></select>
+<label>Fan OFF</label><select id="bs"><option value="0">Original event sound</option><option value="1">Two short beeps</option><option value="2">Two long beeps</option><option value="3">Three short beeps</option><option value="4">Silent</option><option value="5">Single short beep</option><option value="6">Single long beep</option><option value="7">Four short beeps</option><option value="8">Five rapid beeps</option><option value="9">Ascending chime</option><option value="10">Descending chime</option><option value="11">High-low chime</option><option value="12">Low-high chime</option><option value="13">Short-long beep</option><option value="14">Long-short beep</option><option value="15">Triple rising chime</option></select>
+<button style="width:100%;margin-top:10px" onclick="applySounds()">Apply sound settings</button>
+<div class="mu" id="soundConfig"></div><div class="mu">Physical emergency alarm cannot be muted. Machine settings reset on reboot.</div></div>
+<div class="card mu">
+  Cooling: <b id="cool">--</b> &middot; Alarm: <b id="al">--</b> &middot; Recoveries: <b id="rec">0</b> &middot; Uptime: <b id="up">--</b>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js"></script>
+<script>
+var $=function(i){return document.getElementById(i)};
+var hist=[],first=true,heaterOn=true,fails=0,lastS=null;
+
+function banner(s){
+  var b=$('banner');
+  if(s.pf){b.className='banner er';b.textContent='PERMANENT FAULT: '+s.msg+' (heater off, manual reset needed)';}
+  else if(s.ov){b.className='banner er';b.textContent='OVERHEAT: heater off, fans at max, alarm on';}
+  else if(!s.ok){b.className='banner wa';b.textContent='Waiting for temperature sensor...';}
+  else if(s.cool){b.className='banner wa';b.textContent='Cooling: heater locked until fans stop';}
+  else if(!s.he){b.className='banner';b.textContent='Heater disabled by user';}
+  else{b.className='banner ok';b.textContent='Running';}
+}
+
+function draw(s){
+  var c=$('ch'),x=c.getContext('2d'),w=c.width,h=c.height;
+  x.clearRect(0,0,w,h);
+  if(hist.length<2)return;
+  var lo=Math.min.apply(null,hist.concat([s.sp]))-1,hi=Math.max(s.mx,Math.max.apply(null,hist))+1;
+  var Y=function(v){return h-8-(v-lo)/(hi-lo)*(h-16)};
+  var line=function(v,col,dash){x.strokeStyle=col;x.setLineDash(dash||[]);x.beginPath();x.moveTo(0,Y(v));x.lineTo(w,Y(v));x.stroke();};
+  x.lineWidth=2;
+  line(s.mx,'#dc2626',[6,5]);line(s.sp,'#16a34a',[2,4]);
+  x.setLineDash([]);x.strokeStyle='#2563eb';x.lineWidth=3;x.beginPath();
+  for(var i=0;i<hist.length;i++){var px=i/(180-1)*w+(w-(hist.length-1)/(180-1)*w);i?x.lineTo(px,Y(hist[i])):x.moveTo(px,Y(hist[i]));}
+  x.stroke();
+}
+
+function show(s){
+  showPump(s);
+  lastS=s;heaterOn=!!s.he;
+  $('t').textContent=s.ok?s.t.toFixed(1):'--';
+  $('spv').textContent=s.sp.toFixed(1);$('mx').textContent=s.mx.toFixed(1);$('rs').textContent=s.rs.toFixed(1);
+  $('pidv').textContent=s.pid.toFixed(0);$('pwm').textContent=s.pwm;
+  $('hb').style.width=s.pid+'%';
+  $('fanv').textContent=s.fan.toFixed(0);$('fpwm').textContent=s.fpwm;$('fb').style.width=s.fan+'%';
+  $('cool').textContent=s.cool?'yes':'no';$('al').textContent=s.al?'ON':'off';$('rec').textContent=s.rec;
+  var u=s.up,hh=Math.floor(u/3600),mm=Math.floor(u%3600/60);$('up').textContent=hh+'h '+mm+'m';
+  var hb=$('hbtn');hb.textContent=s.he?'Heater: ENABLED (tap to disable)':'Heater: DISABLED (tap to enable)';hb.className=s.he?'s':'off';
+  $('fanConfig').textContent='Active: '+['AUTO','MANUAL','OFF'][s.fm]+' | Limit '+s.fl+'% | Manual '+s.fs+'%'; $('hard').textContent=s.hard; $('soundConfig').textContent='Active: '+["Sweeping siren", "Continuous high tone", "Repeating beeps", "Alternating tones", "Fast siren", "Slow siren", "Triple warning", "Double warning", "Pulsating alarm", "Ascending staircase", "Descending staircase", "SOS alarm"][s.as]+' / Heater '+["Original event sound", "Two short beeps", "Two long beeps", "Three short beeps", "Silent", "Single short beep", "Single long beep", "Four short beeps", "Five rapid beeps", "Ascending chime", "Descending chime", "High-low chime", "Low-high chime", "Short-long beep", "Long-short beep", "Triple rising chime"][s.hs]+' / Fan '+["Original event sound", "Two short beeps", "Two long beeps", "Three short beeps", "Silent", "Single short beep", "Single long beep", "Four short beeps", "Five rapid beeps", "Ascending chime", "Descending chime", "High-low chime", "Low-high chime", "Short-long beep", "Long-short beep", "Triple rising chime"][s.bs]; if(first){$('as').value=s.as;$('hs').value=s.hs;$('bs').value=s.bs;$('maxT').value=s.mx;$('fm').value=s.fm;$('fl').value=s.fl;$('fs').value=s.fs;$('ru').value=s.ru;$('rd').value=s.rd;fanInputs();tempPreview();$('sp').value=s.sp;$('kp').value=s.kp;$('ki').value=s.ki;$('kd').value=s.kd;first=false;}
+  if(s.ok){hist.push(s.t);if(hist.length>180)hist.shift();}
+  banner(s);draw(s);
+}
+
+var client=null,lastStatus=0,pending=null;
+function online(){return client&&client.connected&&Date.now()-lastStatus<4500&&lastStatus>0;}
+function poll(){var good=online();$('dot').className=good?'dot on':'dot';$('conn').textContent=good?'online':'offline';if(!good){$('banner').className='banner';$('banner').textContent='Waiting for live controller status';} document.querySelectorAll('button:not(#connect):not(#installApp):not([data-local])').forEach(b=>b.disabled=!good||!!pending);pumpButtons(good,!!pending);phoneAudio.poll(good,lastS,!!client);}
+$('connect').onclick=function(){if(client){phoneAudio.disconnect();client.end(true);client=null;lastStatus=0;if(pending){clearTimeout(pending.timer);pending=null;}$('connect').textContent='Connect to cloud';poll();return;} if(!window.mqtt){$('msg').textContent='MQTT library failed to load';return;} client=mqtt.connect('wss://md10cfee.aka.eu-central-1.emqxsl.com:8084/mqtt',{username:$('user').value,password:$('pass').value,clientId:'etch_web_'+Math.random().toString(16).slice(2),clean:true,reconnectPeriod:3000}); $('pass').value='';$('connect').textContent='Disconnect';client.on('connect',()=>{client.subscribe(['etching/status','etching/ack','etching/online'],{qos:1});});client.on('error',e=>{$('msg').textContent=e.message;});client.on('close',()=>{lastStatus=0;poll();});client.on('message',(topic,payload,packet)=>{try{if(topic==='etching/online'){if(payload.toString()==='offline'){lastStatus=0;poll();}return;}const s=JSON.parse(payload.toString());if(topic==='etching/status'&&!packet.retain&&!s.test&&typeof s.t==='number'&&typeof s.hard==='number'){show(s);lastStatus=Date.now();phoneAudio.status(s);poll();}if(topic==='etching/ack'&&pending&&s.id===pending.id){const cb=pending.onOK;clearTimeout(pending.timer);pending=null;if(s.ok&&cb)cb();$('msg').textContent=s.message;$('msg').style.color=s.ok?'var(--ok)':'var(--er)';poll();}}catch(e){$('msg').textContent='Invalid controller message';}});};
+function send(p,ok,onOK){if(!online()||pending)return;const settings={};for(const k in p){if(String(p[k]).trim()===''||!Number.isFinite(Number(p[k]))){$('msg').textContent='Invalid numeric input';return;}settings[k]=Number(p[k]);}const id=crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2);pending={id,onOK,timer:setTimeout(()=>{pending=null;$('msg').textContent='No acknowledgement; verify actual settings';poll();},8000)};$('msg').textContent='Waiting for controller acknowledgement...';client.publish('etching/command',JSON.stringify({id,ts:Math.floor(Date.now()/1000),settings}),{qos:1,retain:false});poll();}
+function step(d){var i=$('sp');i.value=(parseFloat(i.value||0)+d).toFixed(1);}
+function tempPreview(){$('previewReset').textContent=(Number($('maxT').value)-1).toFixed(1);}
+$('maxT').oninput=tempPreview;
+function fanInputs(){ $('flv').textContent=$('fl').value; $('fs').max=$('fl').value; if(Number($('fs').value)>Number($('fl').value))$('fs').value=$('fl').value; $('fsv').textContent=$('fs').value; $('fs').disabled=$('fm').value!=='1'; }
+$('fl').oninput=fanInputs;$('fs').oninput=fanInputs;$('fm').onchange=fanInputs;
+function applySounds(){send({as:$('as').value,hs:$('hs').value,bs:$('bs').value},'Sound settings updated');}
+// Pump V4 UI: authoritative live state, exact raw PWM and separate arm commands.
+var pumpDirty=false,pumpHist=[],pumpTargetHist=[],pumpKeys=['pt','pc','pl','ph','pr','pd','pw','psh'];
+var pumpStates=['OFF','COMMISSIONING LOCK','DRIVER FAULT','SYSTEM FAULT','WAITING FOR SENSOR','INVALID TEMPERATURE RANGE','TOO COLD','TOO HOT','ZERO PWM TARGET','WAITING FOR RESTART BAND','QUALIFYING TEMPERATURE','RAMPING UP','RAMPING DOWN','AT TARGET'];
+function isPumpV4(s){return !!s&&s.pv===4&&Number.isInteger(s.pp)&&Number.isInteger(s.pt)&&Number.isInteger(s.pc)&&s.pbm===4095&&(s.psh===0||s.psh===1);}
+function pct(raw){return (100*raw/4095).toFixed(2);}
+function rawValue(id){var v=$(id).value;return v.trim()===''?NaN:Number(v);}
+function pumpInputPreview(){
+  var t=rawValue('pt'),c=rawValue('pc'),lo=rawValue('pl'),hi=rawValue('ph');
+  $('ptLabel').textContent=Number.isFinite(t)?pct(t):'--';$('pcLabel').textContent=Number.isFinite(c)?pct(c):'--';
+  $('pumpPreview').textContent=Number.isFinite(t)&&Number.isFinite(c)?'Effective requested target: '+Math.min(t,c)+' / 4095 ('+pct(Math.min(t,c))+'%)':'Effective requested target: --';
+  $('pumpBand').textContent=Number.isFinite(lo)&&Number.isFinite(hi)?'Restart band: '+(lo+0.3).toFixed(2)+'–'+(hi-0.3).toFixed(2)+' °C; stop outside '+lo.toFixed(2)+'–'+hi.toFixed(2)+' °C':'Restart band: --';
+  $('pumpEditNote').textContent=pumpDirty?'Unsaved edits. Apply before starting or changing mode.':'Showing last reported settings.';
+}
+function syncRaw(id){var v=rawValue(id);if(Number.isInteger(v)&&v>=0&&v<=4095){$(id+'Slider').value=v;if(id==='pt')$('ptPct').value=pct(v);}pumpInputPreview();}
+function dirtyPump(){pumpDirty=true;pumpInputPreview();}
+for(const k of pumpKeys) $(k).addEventListener('input',()=>{dirtyPump();if(k==='pt'||k==='pc')syncRaw(k);});
+for(const k of ['pt','pc']) $(k+'Slider').addEventListener('input',()=>{$(k).value=$(k+'Slider').value;dirtyPump();syncRaw(k);});
+$('ptPct').addEventListener('input',()=>{pumpDirty=true;var v=rawValue('ptPct');if(Number.isFinite(v)&&v>=0&&v<=100){$('pt').value=Math.round(v*4095/100);$('ptSlider').value=$('pt').value;}else{$('pt').value='';}pumpInputPreview();});
+function reloadPump(){if(!isPumpV4(lastS))return;pumpDirty=false;loadPumpInputs(lastS);}
+function loadPumpInputs(s){for(const k of pumpKeys)$(k).value=s[k];syncRaw('pt');syncRaw('pc');pumpInputPreview();}
+function drawPump(){var c=$('pumpChart'),x=c.getContext('2d'),w=c.width,h=c.height;x.clearRect(0,0,w,h);if(!pumpHist.length)return;
+  function path(a,color,dash){x.beginPath();x.strokeStyle=color;x.lineWidth=2;x.setLineDash(dash);a.forEach((v,i)=>{var px=w-(a.length-1-i)*w/179,y=h-10-v/4095*(h-20);i?x.lineTo(px,y):x.moveTo(px,y);});x.stroke();}
+  path(pumpTargetHist,'#64748b',[5,4]);path(pumpHist,'#0891b2',[]);
+}
+function showPump(s){
+  if(!isPumpV4(s)){$('pumpState').textContent='Pump firmware update required (PWM V4)';$('pumpModeLive').textContent='--';return;}
+  $('po').textContent=pct(s.pp);$('pp').textContent=s.pp;$('pb').style.width=pct(s.pp)+'%';$('pumpFreq').textContent=s.pfq;$('pwmMax').textContent=s.pbm;
+  $('pumpTemp').textContent='Measured temperature: '+(s.ok?s.t.toFixed(4)+' °C (sensor reading, not accuracy)':'unavailable');
+  $('pumpModeLive').textContent='Active mode: '+(['OFF','AUTO','MANUAL'][s.pe]||'UNKNOWN');
+  var st=$('pumpState');st.textContent=(pumpStates[s.px]||'UNKNOWN')+(s.px===10?' · '+(s.pq/1000).toFixed(1)+' s remaining':'');
+  st.className='banner '+([2,3,5,7].includes(s.px)?'er':[1,4,6,9,10,11,12].includes(s.px)?'wa':s.px===13?'ok':'');
+  $('pumpApplied').textContent='Requested '+s.pt+' ('+pct(s.pt)+'%) · Ceiling '+s.pc+' · Active target '+s.pg+' · Safe '+s.pl.toFixed(2)+'–'+s.ph.toFixed(2)+' °C · Up/down '+s.pr+'/'+s.pd+' s · '+(s.psh===1?'S-curve':'Linear')+' · Dwell '+s.pw+' s';
+  if(!pumpDirty)loadPumpInputs(s);
+  pumpHist.push(s.pp);pumpTargetHist.push(s.pg);if(pumpHist.length>180){pumpHist.shift();pumpTargetHist.shift();}drawPump();
+}
+function pumpButtons(good,busy){var valid=good&&isPumpV4(lastS),s=lastS;
+  $('pumpApply').disabled=!valid||busy;$('pumpReload').disabled=!valid||busy;
+  $('pumpAuto').disabled=!valid||busy||!s.pa||!s.py||!!s.pf||!!s.ov;
+  $('pumpManual').disabled=!valid||busy||!s.pa||!s.py||!!s.pf||!!s.ov||!s.ok||s.t<s.pl+0.3||s.t>s.ph-0.3;
+  $('pumpStop').disabled=!valid||busy; // not a substitute for a physical emergency stop
+  if(!good){$('pumpState').className='banner';$('pumpState').textContent='OFFLINE — displayed values are stale; use local physical stop';}
+}
+function applyPump(){if(!isPumpV4(lastS))return;
+  var p={};for(const k of pumpKeys)p[k]=rawValue(k);
+  if(Object.values(p).some(v=>!Number.isFinite(v))||!Number.isInteger(p.pt)||!Number.isInteger(p.pc)||p.pt<0||p.pt>4095||p.pc<0||p.pc>4095||p.pl<5||p.ph>=lastS.mx||p.ph-p.pl<0.61-1e-8||p.pr<1||p.pr>60||p.pd<0.1||p.pd>60||p.pw<0.5||p.pw>30||(p.psh!==0&&p.psh!==1)){$('msg').textContent='Invalid pump settings: check PWM, range below emergency limit, and timings.';return;}
+  send(p,'Pump settings updated',()=>{pumpDirty=false;});
+}
+function pumpMode(mode){if(!isPumpV4(lastS))return;
+  if(mode!==0&&pumpDirty){$('msg').textContent='Apply or reload pump settings before arming.';return;}
+  send({pe:mode},mode===0?'Pump stopped':mode===1?'AUTO armed':'Manual start accepted');
+}
+function applyFan(){send({fm:$('fm').value,fl:$('fl').value,fs:$('fs').value,ru:$('ru').value,rd:$('rd').value},'Fan settings updated');}
+function applySP(){send({sp:$('sp').value,mx:$('maxT').value},'Temperature settings updated');}
+function applyPID(){send({kp:$('kp').value,ki:$('ki').value,kd:$('kd').value},'PID updated');}
+$('hbtn').onclick=function(){send({he:heaterOn?0:1},heaterOn?'Heater disabled':'Heater enabled');};
+
+// App-side audio only; no MQTT commands or device settings are changed.
+function audioCritical(s){return !!(s&&(s.ov||s.pf||s.al));}
+function audioEventsBetween(a,b){
+  if(!a||!b||audioCritical(a)||audioCritical(b)||!a.ok||!b.ok||b.up<a.up)return [];
+  const e=[];
+  if(a.pwm>0&&b.pwm===0)e.push('heaterOff');
+  if(a.fpwm>0&&b.fpwm===0)e.push('fanOff');
+  if(a.pv===4&&b.pv===4){if(a.pp===0&&b.pp>0)e.push('pumpOn');if(a.pp>0&&b.pp===0)e.push('pumpOff');}
+  return e;
+}
+const phoneAudio=(()=>{
+  const player=$('phonePlayer');
+  let enabled=false,last=null,wasLive=false,lastAlarm=-Infinity,critical=false,playing=false,serial=0,url=null,error='',lastKind='';
+  const patterns={heaterOff:[[2200,150,150],[2200,150,0]],fanOff:[[1000,700,300],[1000,700,0]],pumpOn:[[800,150,100],[1400,240,0]],pumpOff:[[1400,180,120],[800,300,0]],lost:[[550,300,150],[550,300,150],[550,300,0]],alarm:[[900,300,50],[1800,300,50],[900,300,50],[1800,300,0]],test:[[900,400,150],[1800,450,0]]};
+  const names={heaterOff:'Heater output stopped',fanOff:'Cooling fan output stopped',pumpOn:'Pump PWM started',pumpOff:'Pump PWM stopped',lost:'Live controller connection lost',alarm:'Machine emergency / fault',test:'Sound test'};
+  // PCM WAV, volume baked into samples for mobile browsers that ignore audio.volume.
+  function wav(kind){
+    const rate=22050, pattern=patterns[kind], vol=Number($('audioVolume').value)/100;
+    const n=pattern.reduce((a,[hz,ms,gap])=>a+Math.round(rate*ms/1000)+Math.round(rate*gap/1000),0);
+    const buf=new ArrayBuffer(44+n*2),d=new DataView(buf);
+    function str(i,v){for(let j=0;j<v.length;j++)d.setUint8(i+j,v.charCodeAt(j));}
+    str(0,'RIFF');d.setUint32(4,36+n*2,true);str(8,'WAVE');str(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,rate,true);d.setUint32(28,rate*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);str(36,'data');d.setUint32(40,n*2,true);
+    let at=44;
+    for(const [hz,ms,gap] of pattern){const len=Math.round(rate*ms/1000),sil=Math.round(rate*gap/1000),fade=rate*.012;for(let i=0;i<len;i++){const env=Math.min(1,i/fade,(len-1-i)/fade);d.setInt16(at,Math.round(32767*.50*vol*env*Math.sin(2*Math.PI*hz*i/rate)),true);at+=2;}at+=sil*2;}
+    return new Blob([buf],{type:'audio/wav'});
+  }
+  function update(){ $('audioState').textContent=error?error:!enabled?'Muted on this device. Tap Enable.':Number($('audioVolume').value)===0?'Sound enabled, volume is zero.':playing?'Playing: '+names[lastKind]:'Sounds enabled — media player ready.'; }
+  function note(kind){$('audioLast').textContent=new Date().toLocaleTimeString()+' — '+names[kind];}
+  function cancel(){++serial;playing=false;player.pause();player.removeAttribute('src');player.load();if(url){URL.revokeObjectURL(url);url=null;}update();}
+  function play(kind,priority=false){
+    if(!enabled||Number($('audioVolume').value)===0)return false;
+    if(playing&&!priority)return false;
+    cancel();const token=serial;lastKind=kind;error='';
+    try{url=URL.createObjectURL(wav(kind));player.src=url;player.muted=false;player.volume=1;playing=true;update();
+      // Called synchronously by the Enable/Test tap; subsequent event playback may still be blocked by OS policy.
+      const result=player.play();
+      if(result&&result.then)result.then(()=>{if(token===serial){error='';update();}}).catch(e=>{if(token===serial){playing=false;enabled=false;error='Playback blocked: '+e.name+' — tap Enable / Test sound again.';update();}});
+      return true;
+    }catch(e){if(token===serial){playing=false;enabled=false;error='Audio failed: '+e.message;update();}return false;}
+  }
+  player.addEventListener('ended',()=>{playing=false;update();});
+  player.addEventListener('error',()=>{if(!playing)return;playing=false;enabled=false;error='Media playback error — reopen app and tap Test sound.';update();});
+  function enable(){error='';enabled=true;note('test');play('test',true);lastAlarm=-Infinity;update();}
+  function mute(){enabled=false;error='';cancel();}
+  function status(s){const c=audioCritical(s);if(c&&!critical){cancel();lastAlarm=-Infinity;note('alarm');}if(!c&&critical){cancel();lastAlarm=-Infinity;}if($('audioEvents').checked)for(const e of audioEventsBetween(last,s)){note(e);play(e);}critical=c;last=s;wasLive=true;}
+  function poll(good,s,attempting){if(!good){if(wasLive){cancel();last=null;critical=false;lastAlarm=-Infinity;wasLive=false;if(attempting&&$('audioLoss').checked){note('lost');play('lost',true);}}update();return;}
+    if(critical&&audioCritical(s)&&performance.now()-lastAlarm>=2000&&(!playing||lastKind!=='test')){if(play('alarm',true))lastAlarm=performance.now();}update();}
+  function disconnect(){last=null;wasLive=false;critical=false;lastAlarm=-Infinity;cancel();}
+  $('audioOn').onclick=enable;$('audioTest').onclick=enable;$('audioMute').onclick=mute;
+  $('audioVolume').oninput=()=>{$('audioVolLabel').textContent=$('audioVolume').value+'%';if(Number($('audioVolume').value)===0)cancel();update();};
+  document.addEventListener('visibilitychange',update);window.addEventListener('pagehide',mute);
+  update();return {status,poll,disconnect};
+})();
+
+poll();setInterval(poll,500);
+</script>
+<script>
+(()=>{
+  const btn=document.getElementById('installApp');
+  const help=document.getElementById('installHelp');
+  let promptEvent=null;
+  function installed(){return matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;}
+  function markInstalled(){btn.hidden=true;help.textContent='Installed app. Live controls require an active cloud connection.';}
+  if(installed())markInstalled();
+  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();promptEvent=event;if(!installed())btn.hidden=false;});
+  btn.addEventListener('click',async()=>{if(!promptEvent)return;const event=promptEvent;promptEvent=null;btn.hidden=true;try{await event.prompt();await event.userChoice;}catch(e){help.textContent='Use your browser menu to install the app.';}});
+  window.addEventListener('appinstalled',markInstalled);
+  if('serviceWorker' in navigator && location.protocol==='https:'){
+    navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(()=>{});
+  }
+})();
+</script>
+</body></html>
