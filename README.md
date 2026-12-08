@@ -1,2 +1,58 @@
-# PCB_Matchin_Etching_Controlle
-In this repository I am doing to build a system to make a PCB etching matchin for high frequency boards by using ESP microcontroller.
+# PWM-only V4 — installation and commissioning
+
+This version is derived from the Precision Pump V2 source, with the selectable V3 ramp profile, preserving its ESP32 core 3.x controller, original heater PID, fan control, LCD, buzzer choices, local HTTP UI, MQTT/TLS cloud task and existing safety ceiling of 29°C. It adds a separate hardware-independent pump control state machine and matching local/cloud dashboards (pump protocol V4).
+
+## Files and installation
+
+- Open `EtchingController_PWM_V4/EtchingController_PWM_V4.ino` in Arduino IDE. Keep the headers and CA certificate in this same sketch folder. Arduino ESP32 Core 3.x, OneWire, DallasTemperature, LiquidCrystal_I2C, PubSubClient and ArduinoJson 7 are required (as in the previous project).
+- Edit `mqtt_config.h` locally with your own external Wi-Fi and ESP32 MQTT passwords. Do not commit this header or firmware containing passwords to GitHub. Local AP is unchanged; replace its previously exposed password with a strong unique one before use. Rotate exposed MQTT and hotspot passwords too.
+- `cloud/index.html` is the new GitHub Pages application. Upload only this file, under the exact name `index.html`, replacing the old dashboard in your existing repository. The website URL and EMQX topics are unchanged. The new pump UI requires pump protocol V4; the V4 dashboard is required for ramp-profile controls. Obsolete pressure settings are rejected. The cloud topic names are unchanged.
+- Arduino Verify and Upload have not been performed in this environment. First check with both heater and pump power physically disconnected. You can inspect ESP32 logs and the interface without operating any loads.
+
+## Important hardware restriction
+
+The linked VEVOR LSDP1-060-070-42 is advertised as a 12 V DC, 204 W, 6 GPM (22.7 L/min), 70 PSI water pump with an automatic pressure switch. 204 W / 12 V = 17 A nominal power-equivalent current; actual starting/stall and running current need verification. Manufacturer approval for supply-side PWM, pressure-switch behavior under PWM, and ferric-chloride compatibility was not established. Do not introduce ferric chloride into an unverified drinking-water pump. The BTS7960 module's advertised 43 A rating is not a guarantee of safe continuous board-level current. Verify the driver, fuse, power supply, conductors, connectors, cooling, pressure rating and transient protection with the actual pump and motor data. Preserve the built-in pressure switch; do not bypass it. Use independent physical emergency stop, thermal protection, liquid-level/pressure safety, and appropriate chemical containment. Do not operate unattended. Use water only for any initial supervised pump test, and only if hardware has been validated for that test.
+
+`pump_config.h` intentionally defaults `PUMP_OUTPUT_COMMISSIONED = false`. It disables pump drive regardless of UI commands. The dashboard can still display settings and receive changes. Only after appropriate hardware validation should a qualified person enable pump drive. For an isolated electrical bench test with motor and heater power disconnected, a qualified person may enable the flag and observe GPIO PWM with an oscilloscope or suitable isolated test load. Do not treat successful bench tests as chemical-use approval. The PWM frequency of 5 kHz is a provisional setting carried over from the previous firmware and must be validated for this pump/driver before motor operation.
+
+## Pump controls and defaults
+
+| Control | Default / range |
+| --- | --- |
+| Mode | OFF after every reboot; Arm AUTO or Manual START separately |
+| Requested raw duty | 4095, adjustable 0–4095 |
+| Maximum raw duty | 4095, adjustable 0–4095 |
+| Temperature range | 26–28°C; maximum must be below current emergency limit for arming |
+| Restart margin | 0.3°C inside each boundary |
+| Continuous qualifying time | 3 s, adjustable 0.5–30 s |
+| Acceleration | 20 s to requested/effective target, adjustable 1–60 s |
+| Ramp profile | S-curve by default; select linear or S-curve |
+| Normal deceleration | 10 s to a lower nonzero target, adjustable 0.1–60 s |
+| PWM frequency/resolution | 5 kHz provisional, 12 bits; compile-time settings |
+
+Effective target = min(requested raw duty, maximum raw duty). Exact raw target is achieved by a time-based interpolation from the present duty. Linear uses f(u)=u; S-curve uses f(u)=3u²−2u³, where u is elapsed/ramp duration. Changing the target, ramp time or profile starts a new segment from the present duty. No pressure sensor, ADC input, pressure PI, pressure setpoint or software overpressure measurement exists in this build. GPIO34 is unused. Pressure cannot be inferred from PWM; use a mechanical gauge and independent pressure relief if needed. The ramp uses fractional values internally and rounds only at the driver boundary. Excessively long main-loop gaps are capped at 50 ms for ramp advancement, so actual ramp time can stretch under scheduling delays. PWM is generated by hardware LEDC, not repeatedly started and stopped in software. The applied duty, live target, mode, state, temperature reading, and last 180 received samples are shown on both dashboards. LCD alternates between heater, fan, and pump output in normal operation. Serial logs include pump mode, live target, applied PWM and state.
+
+To start: edit the raw PWM, temperature range and timing fields; click Apply pump settings; then arm AUTO or press Manual START. AUTO waits until temperature is continuously in the inner restart band and may automatically restart after a valid return to that band. Manual START is permitted only inside the inner band, waits for qualification, and does not automatically rearm after leaving the allowed range or a fault. Neither mode bypasses the temperature window. OFF, zero target/ceiling, out-of-range temperature, stale/invalid sensor, driver fault and system faults force zero duty; a safety stop does not use a slow deceleration. A reduced ceiling also clamps duty immediately. Safety checks depend on the temperature sensor's actual sample rate (approximately once per second) and main-loop scheduling. There is no independent hardware safety circuit in this software.
+
+A 20-second gradual start from 0% may stall a real motor at low duty or cause excess current/pressure-switch cycling. Verify minimum viable duty and permitted ramp profile before energizing this pump. Firmware percentages/raw PWM values represent electrical duty commands only, not measured RPM, flow, pressure, voltage or current. Real closed-loop flow/pressure control needs appropriate sensors. DS18B20 display digits do not imply matching measurement accuracy. No pump-specific buzzer pattern has been added; existing alarm and heater/fan sounds are retained.
+
+## Wiring (verify module terminals and voltage ratings before energizing)
+
+| GPIO | Signal |
+| --- | --- |
+| 16 | BTS7960 RPWM (pump) |
+| 17 | BTS7960 LPWM (held low, no reverse) |
+| 18 | BTS7960 R_EN and L_EN (shared enable) |
+| 19 | MOSFET fan PWM |
+| 4 | Existing heater PWM |
+| 25 | Existing buzzer |
+| 32 | DS18B20 |
+| 21 / 22 | LCD SDA / SCL |
+
+External pull-downs on pump PWM and enable signals are required for reset-time protection. Keep supply and ground layout suitable for motor starting current; avoid exposing the ESP32 to load voltage. Do not use the pump driver to switch mains power. The old local AP/HTTP interface retains its existing access model. Keep it on a trusted network; the cloud app is public static HTML but authenticates to EMQX. Neither dashboard STOP nor MQTT provides an independent emergency stop; network loss can leave the controller running locally.
+
+## Validation performed
+
+- Native C++ unit tests of the exact pump state machine: startup OFF, commissioning lock, lower/upper range, hysteresis, continuous dwell, monotonic ramp, exact final raw duty, downward changes, immediate cap, fault/zero/stop, manual disarm, timer rollover and long scheduling gaps.
+- Node.js syntax checks of both dashboard scripts; additional native C++ smoothstep tests (quarter/mid/end, monotonicity, ramp-down, profile changes, cap, fault).
+- Full ESP32 Arduino compilation and physical testing remain outstanding. No live EMQX, pressure, current, RPM or flow test was conducted.
