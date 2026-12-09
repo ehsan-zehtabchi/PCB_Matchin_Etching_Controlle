@@ -40,9 +40,7 @@ Complete update of the supplied V4.2 Wi-Fi Manager archive. Same pin mapping, pu
 
 ## 🌐 Online Control Application
 
-<a href="https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/index.html">
-  Launch Etching Control Pro
-</a>
+[Launch Etching Control Pro V4.4](https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/index.html)
 
 Monitor and control the PCB etching machine remotely, including temperature, PID settings, pump speed, cooling fans, temperature calibration, and real-time process visualization.
 
