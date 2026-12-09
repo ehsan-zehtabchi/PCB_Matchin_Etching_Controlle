@@ -38,7 +38,19 @@ Complete update of the supplied V4.2 Wi-Fi Manager archive. Same pin mapping, pu
 
 ## Verification
 
-https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/?utm_source=chatgpt.com
+## 🌐 Online Control Application
+
+[Launch Etching Control Pro](https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/)
+
+Monitor and control the PCB etching machine remotely, including temperature, PID settings, pump speed, cooling fans, temperature calibration, and real-time process visualization.
+
+## 📡 Local Control
+
+[Open Local ESP32 Dashboard](http://192.168.4.1/)
+
+[Wi-Fi Network Manager](http://192.168.4.1/wifi)
+
+For local access, connect to the EtchingController Wi-Fi network.
 
 Passed native C++ math/pump/soft-start tests; mocked Preferences save/reopen/read-back/restart/failure tests; actual calibration command functions compiled with mocked hardware and transport; existing Wi-Fi manager mock; Chromium local and cloud UI tests (single-click save, rejection, reset, stability, version mismatch); Wi-Fi browser regression; JavaScript syntax checks. See tests/README.txt.
 
