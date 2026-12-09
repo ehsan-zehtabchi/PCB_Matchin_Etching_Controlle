@@ -1,59 +1,45 @@
-# PWM-only V4 — installation and commissioning
+# Etching Control Pro V4.3 — Easy temperature calibration
 
-This version is derived from the Precision Pump V2 source, with the selectable V3 ramp profile, preserving its ESP32 core 3.x controller, original heater PID, fan control, LCD, buzzer choices, local HTTP UI, MQTT/TLS cloud task and existing safety ceiling of 29°C. It adds a separate hardware-independent pump control state machine and matching local/cloud dashboards (pump protocol V4).
+Complete update of the supplied V4.2 Wi-Fi Manager archive. Same pin mapping, pump PWM and soft-start, heater/PID, fans, buzzer, local Wi-Fi manager, MQTT and cloud animation/audio. No new Arduino libraries beyond the V4.2 dependencies: ESP32 Arduino Core 3.x, ArduinoJson 7, PubSubClient, OneWire, DallasTemperature, LiquidCrystal_I2C. Preferences is part of the ESP32 core.
 
-## Files and installation
+## Install once
 
-- Open `EtchingController_PWM_V4/EtchingController_PWM_V4.ino` in Arduino IDE. Keep the headers and CA certificate in this same sketch folder. Arduino ESP32 Core 3.x, OneWire, DallasTemperature, LiquidCrystal_I2C, PubSubClient and ArduinoJson 7 are required (as in the previous project).
-- Edit `mqtt_config.h` locally with your own external Wi-Fi and ESP32 MQTT passwords. Do not commit this header or firmware containing passwords to GitHub. Local AP is unchanged; replace its previously exposed password with a strong unique one before use. Rotate exposed MQTT and hotspot passwords too.
-- `cloud/index.html` is the new GitHub Pages application. Upload only this file, under the exact name `index.html`, replacing the old dashboard in your existing repository. The website URL and EMQX topics are unchanged. The new pump UI requires pump protocol V4; the V4 dashboard is required for ramp-profile controls. Obsolete pressure settings are rejected. The cloud topic names are unchanged.
-- Arduino Verify and Upload have not been performed in this environment. First check with both heater and pump power physically disconnected. You can inspect ESP32 logs and the interface without operating any loads.
+1. Back up your currently working sketch and GitHub HTML. Extract this ZIP and open `EtchingController_PWM_V4_3/EtchingController_PWM_V4_3.ino` in Arduino IDE. Keep all headers in that directory.
+2. Restore your private MQTT password in `mqtt_config.h` (`CLOUD_PASSWORD`), and your current private AP password in the `.ino` (`AP_PASS`). If still using the known legacy AP password, change it to a unique strong password. Do not put credentials in the public HTML. Saved Wi-Fi profiles are retained if you do not erase flash. The optional fallback Wi-Fi credentials can remain placeholders when already provisioned.
+3. Check `pump_config.h`. The supplied commissioning lock remains false; restore a previously validated configuration only after pump/driver/wiring/protections have been verified. No hardware pin changes.
+4. Physically isolate heater and pump power. Select the ESP32 board and port, Verify and Upload. Leave Arduino IDE's Erase All Flash Before Sketch Upload disabled to preserve NVS. Heater and pump boot OFF.
+5. Join the ESP32 AP `EtchingController` and open `http://192.168.4.1/`. Test calibration locally first. Wi-Fi setup remains `http://192.168.4.1/wifi`.
+6. Replace GitHub `index.html` with `cloud/index.html` (also provided as a standalone HTML download). The existing manifest, service worker and icons are unchanged. If missing, upload all five cloud files. The existing URL/QR code stay the same. Reload the installed app or browser after deployment; the title must say V4.3. Enter your existing MQTT web login. No broker ACL changes.
 
-## Important hardware restriction
+## Calibrate & Save
 
-The linked VEVOR LSDP1-060-070-42 is advertised as a 12 V DC, 204 W, 6 GPM (22.7 L/min), 70 PSI water pump with an automatic pressure switch. 204 W / 12 V = 17 A nominal power-equivalent current; actual starting/stall and running current need verification. Manufacturer approval for supply-side PWM, pressure-switch behavior under PWM, and ferric-chloride compatibility was not established. Do not introduce ferric chloride into an unverified drinking-water pump. The BTS7960 module's advertised 43 A rating is not a guarantee of safe continuous board-level current. Verify the driver, fuse, power supply, conductors, connectors, cooling, pressure rating and transient protection with the actual pump and motor data. Preserve the built-in pressure switch; do not bypass it. Use independent physical emergency stop, thermal protection, liquid-level/pressure safety, and appropriate chemical containment. Do not operate unattended. Use water only for any initial supervised pump test, and only if hardware has been validated for that test.
+- Use a separate stirred water bath near 27 C, a verified reference thermometer and the DS18B20 at the same immersion depth. Physically disconnect heater and pump power; wait for thermal equilibrium. Five stable samples are only a short-term stability check, not proof of equilibrium.
+- Open Temperature calibration. The raw and corrected readings are separate. The rolling five-sample average is continuously collected (about five seconds after first valid readings). Wait for Ready.
+- Enter the simultaneous reference thermometer reading, not the desired process setpoint. Press Calibrate & Save and confirm power isolation. No calibration mode, manual coefficients or capture step.
+- Firmware checks fresh valid sensor, no fault, no Wi-Fi operation, stable raw readings (span <=0.1875 C), reference and captured average within 20–29 C and below active safety limit, captured average within 0.0625 C of current rolling average, and offset within +/-0.5 C. It calculates `offset = reference - captured raw average`, sets gain to 1, stops both loads, commits the record to NVS, closes/reopens read-only and verifies the record before applying and acknowledging it. Both loads stay OFF until explicitly re-armed. Raw OR corrected overtemperature protection remains unchanged.
+- The UI displays the controller's rejection or write error beside the button. On acknowledgement it waits for matching live saved coefficients. It never sets the displayed temperature to a fake value. The corrected instantaneous temperature may differ slightly from the reference because the offset is based on the rolling average.
+- Example: raw average 26.625 C, reference 27.000 C -> offset +0.375 C. Later raw 25.000 C -> corrected 25.375 C. It saves the correction, not a fixed temperature.
+- Verify at another temperature, then power-cycle with loads isolated. Check that Active offset and saved in ESP32 memory are still displayed. Reset calibration stores gain=1 and offset=0 (fresh sensor/no active fault required). Reinstall the probe and restore power only after checking safety and outputs.
 
-`pump_config.h` intentionally defaults `PUMP_OUTPUT_COMMISSIONED = false`. It disables pump drive regardless of UI commands. The dashboard can still display settings and receive changes. Only after appropriate hardware validation should a qualified person enable pump drive. For an isolated electrical bench test with motor and heater power disconnected, a qualified person may enable the flag and observe GPIO PWM with an oscilloscope or suitable isolated test load. Do not treat successful bench tests as chemical-use approval. The PWM frequency of 5 kHz is a provisional setting carried over from the previous firmware and must be validated for this pump/driver before motor operation.
+## If calibration still fails
 
-## Pump controls and defaults
+- Old firmware: V4.3 cloud page requires `cv=2`. Upload the matching firmware and refresh. Old V4.2 calibration commands are explicitly rejected.
+- Offset exceeds +/-0.5 C: compare the two probes in a stirred bath and check reference accuracy; do not force a larger correction. This limit is retained from V4.2. A larger discrepancy may indicate a bad probe or measurement setup.
+- Wait for stable readings: wait for thermal equilibrium. If the temperature changed before the command arrived, enter the current reference and try again.
+- Active fault or overtemperature: address the cause and wait for safe recovery. No calibration command overrides a fault. A bad NVS record at boot or write/read-back failure latches a permanent fault; inspect the serial log. Do not erase all flash as a first troubleshooting step (it would also erase Wi-Fi profiles). NVS recovery may require servicing the device.
+- No acknowledgement: try the local dashboard, inspect the active offset and serial log before retrying. MQTT command acknowledgement is not proof of actual hydraulic or thermal performance. `[CAL] Loaded:` and `[CAL] Verified NVS:` messages identify successful load/save; fault messages distinguish open/write/reopen/verify failures.
 
-| Control | Default / range |
-| --- | --- |
-| Mode | OFF after every reboot; Arm AUTO or Manual START separately |
-| Requested raw duty | 4095, adjustable 0–4095 |
-| Maximum raw duty | 4095, adjustable 0–4095 |
-| Temperature range | 26–28°C; maximum must be below current emergency limit for arming |
-| Restart margin | 0.3°C inside each boundary |
-| Continuous qualifying time | 3 s, adjustable 0.5–30 s |
-| Acceleration | 20 s to requested/effective target, adjustable 1–60 s |
-| Ramp profile | S-curve by default; select linear or S-curve |
-| Normal deceleration | 10 s to a lower nonzero target, adjustable 0.1–60 s |
-| PWM frequency/resolution | 5 kHz provisional, 12 bits; compile-time settings |
+## Compatibility and design decisions
 
-Effective target = min(requested raw duty, maximum raw duty). Exact raw target is achieved by a time-based interpolation from the present duty. Linear uses f(u)=u; S-curve uses f(u)=3u²−2u³, where u is elapsed/ramp duration. Changing the target, ramp time or profile starts a new segment from the present duty. No pressure sensor, ADC input, pressure PI, pressure setpoint or software overpressure measurement exists in this build. GPIO34 is unused. Pressure cannot be inferred from PWM; use a mechanical gauge and independent pressure relief if needed. The ramp uses fractional values internally and rounds only at the driver boundary. Excessively long main-loop gaps are capped at 50 ms for ramp advancement, so actual ramp time can stretch under scheduling delays. PWM is generated by hardware LEDC, not repeatedly started and stopped in software. The applied duty, live target, mode, state, temperature reading, and last 180 received samples are shown on both dashboards. LCD alternates between heater, fan, and pump output in normal operation. Serial logs include pump mode, live target, applied PWM and state.
+- Existing `tempcal` namespace and `record` layout unchanged, so previous valid calibration survives a normal upload. Existing two-point gain is still read and applied until you save a new one-point calibration or reset. No two-point editor in V4.3. The Wi-Fi `etchwifi` namespace is unchanged.
+- Local HTTP POST `/set?ct=...&cb=...` and MQTT settings `{ct,cb}` use the same firmware handler; reset `{cz:1}`. Existing status fields remain, `cv=2`, `cn` is now 0–5, `ca` raw average, `cr` span, `cp` verified saved record, `cs` storage status. No Wi-Fi credentials in MQTT.
+- Calibration flash write is synchronous in the control loop, with heater and pump disarmed first. No hard real-time latency guarantee. Independent physical thermal protection and emergency stop remain necessary. Local HTTP and NVS are not independently encrypted; use a trusted private network, strong AP credentials, and do not expose the ESP32 HTTP server to the internet.
+- See `V4_2_baseline_README.md` for Wi-Fi provisioning details (old calibration instructions in baseline files are superseded).
 
-To start: edit the raw PWM, temperature range and timing fields; click Apply pump settings; then arm AUTO or press Manual START. AUTO waits until temperature is continuously in the inner restart band and may automatically restart after a valid return to that band. Manual START is permitted only inside the inner band, waits for qualification, and does not automatically rearm after leaving the allowed range or a fault. Neither mode bypasses the temperature window. OFF, zero target/ceiling, out-of-range temperature, stale/invalid sensor, driver fault and system faults force zero duty; a safety stop does not use a slow deceleration. A reduced ceiling also clamps duty immediately. Safety checks depend on the temperature sensor's actual sample rate (approximately once per second) and main-loop scheduling. There is no independent hardware safety circuit in this software.
+## Verification
 
-A 20-second gradual start from 0% may stall a real motor at low duty or cause excess current/pressure-switch cycling. Verify minimum viable duty and permitted ramp profile before energizing this pump. Firmware percentages/raw PWM values represent electrical duty commands only, not measured RPM, flow, pressure, voltage or current. Real closed-loop flow/pressure control needs appropriate sensors. DS18B20 display digits do not imply matching measurement accuracy. No pump-specific buzzer pattern has been added; existing alarm and heater/fan sounds are retained.
-
-## Wiring (verify module terminals and voltage ratings before energizing)
-
-| GPIO | Signal |
-| --- | --- |
-| 16 | BTS7960 RPWM (pump) |
-| 17 | BTS7960 LPWM (held low, no reverse) |
-| 18 | BTS7960 R_EN and L_EN (shared enable) |
-| 19 | MOSFET fan PWM |
-| 4 | Existing heater PWM |
-| 25 | Existing buzzer |
-| 32 | DS18B20 |
-| 21 / 22 | LCD SDA / SCL |
-
-External pull-downs on pump PWM and enable signals are required for reset-time protection. Keep supply and ground layout suitable for motor starting current; avoid exposing the ESP32 to load voltage. Do not use the pump driver to switch mains power. The old local AP/HTTP interface retains its existing access model. Keep it on a trusted network; the cloud app is public static HTML but authenticates to EMQX. Neither dashboard STOP nor MQTT provides an independent emergency stop; network loss can leave the controller running locally.
-
-## Validation performed
 https://ehsan-zehtabchi.github.io/PCB_Matchin_Etching_Controlle/?utm_source=chatgpt.com
 
-- Native C++ unit tests of the exact pump state machine: startup OFF, commissioning lock, lower/upper range, hysteresis, continuous dwell, monotonic ramp, exact final raw duty, downward changes, immediate cap, fault/zero/stop, manual disarm, timer rollover and long scheduling gaps.
-- Node.js syntax checks of both dashboard scripts; additional native C++ smoothstep tests (quarter/mid/end, monotonicity, ramp-down, profile changes, cap, fault).
-- Full ESP32 Arduino compilation and physical testing remain outstanding. No live EMQX, pressure, current, RPM or flow test was conducted.
+Passed native C++ math/pump/soft-start tests; mocked Preferences save/reopen/read-back/restart/failure tests; actual calibration command functions compiled with mocked hardware and transport; existing Wi-Fi manager mock; Chromium local and cloud UI tests (single-click save, rejection, reset, stability, version mismatch); Wi-Fi browser regression; JavaScript syntax checks. See tests/README.txt.
+
+Not performed: full Arduino compile (Arduino CLI/core unavailable here), real flash power-cycle, actual ESP32 sensor, radio, MQTT, physical outputs or phone testing. The original cause of the reported failure is not established without the device's error/log. No GitHub deployment performed. Verify and test with power loads isolated.
